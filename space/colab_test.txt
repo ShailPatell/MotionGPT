@@ -1,0 +1,15 @@
+# Paste into Colab (T4 runtime) cells. Cell 1: install + load. Cell 2: test. Cell 3: client call.
+# ---- cell 1 ----
+# !pip install -q -r /content/space/requirements.txt gradio gradio_client && python -m spacy download en_core_web_sm
+# import sys; sys.path.insert(0, "/content/space"); import os; os.chdir("/content/space")
+# import app            # bootstraps (clone, patch, download) then loads the model; watch for 'DIAG' and 'model ready'
+# ---- cell 2 ----
+# prompts = ["Generate a person walks forward and then turns around.", "Generate a person waves with their right hand.",
+#            "Generate a person jumps up and down.", "Generate a person walks in a circle.", "Generate a person kicks with their left leg."]
+# for p in prompts:
+#     r = app.generate(p); print(r["frames"], "frames,", r["seconds_on_server"], "s |", p)   # expect real lengths (e.g. 196, 84, 56), NOT 4
+# ---- cell 3: the client-server dry run ----
+# import threading; threading.Thread(target=lambda: app.demo.launch(share=True), daemon=True).start()
+# # copy the printed public URL, then:
+# from gradio_client import Client
+# c = Client("PASTE_PUBLIC_URL_HERE"); r = c.predict("a person waves", api_name="/generate"); print(r["frames"], len(str(r)) / 1024, "KB as text")

@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MotionGPT client</title>
+<style>
+  :root { --bg:#0f1218; --panel:#171b24; --line:#2a3040; --text:#e8ebf2; --mute:#98a1b5; --accent:#ff7a1a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  .wrap { max-width:1100px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:4px 0 2px; } .sub { color:var(--mute); margin:0 0 14px; }
+  .grid { display:grid; grid-template-columns:1fr 300px; gap:14px; }
+  @media (max-width:820px) { .grid { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .row { display:flex; gap:8px; } .row > input { flex:1; min-width:0; }
+  input[type=text], input[type=url] { width:100%; background:#0d1017; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; }
+  button { background:var(--accent); color:#1a1006; border:0; border-radius:8px; padding:10px 16px; font:inherit; font-weight:600; cursor:pointer; }
+  button.ghost { background:#222838; color:var(--text); font-weight:500; }
+  button:disabled { opacity:.5; cursor:default; }
+  #view { width:100%; height:460px; border-radius:8px; background:#0b0e14; position:relative; overflow:hidden; touch-action:none; }
+  #view canvas { display:block; width:100%; height:100%; }
+  #overlay { position:absolute; left:10px; top:8px; color:var(--mute); font-size:12px; pointer-events:none; }
+  .controls { display:flex; gap:8px; align-items:center; margin-top:8px; }
+  .controls input[type=range] { flex:1; }
+  dl { margin:0; display:grid; grid-template-columns:auto 1fr; gap:6px 12px; }
+  dt { color:var(--mute); } dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+  .note { color:var(--mute); font-size:12.5px; margin-top:10px; }
+  #status { min-height:20px; margin:8px 0 0; color:var(--mute); } #status.err { color:#ff7b7b; }
+  details { margin-top:12px; } summary { cursor:pointer; color:var(--mute); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { background:#222838; color:var(--text); font-weight:400; padding:5px 10px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MotionGPT client</h1>
+  <p class="sub">Type a prompt. The model runs on a Hugging Face Space; this page only sends text, receives joint positions, and draws them.</p>
+
+  <div class="panel">
+    <div class="row">
+      <input id="prompt" type="text" value="a person walks forward and then turns around" aria-label="Prompt">
+      <select id="n" aria-label="Variations" style="background:#222838;color:var(--text);border:0;border-radius:8px;padding:0 8px">
+        <option value="1" selected>1 take</option><option value="2">2 takes</option><option value="3">3 takes</option><option value="4">4 takes</option>
+      </select>
+      <button id="go">Generate</button>
+    </div>
+    <div class="chips" id="takes"></div>
+    <div class="chips" id="chips"></div>
+    <div id="status" role="status"></div>
+  </div>
+
+  <div class="grid" style="margin-top:14px">
+    <div class="panel">
+      <div id="view"><div id="overlay"></div></div>
+      <div class="controls">
+        <button class="ghost" id="play" disabled>Pause</button>
+        <input id="scrub" type="range" min="0" max="0" value="0" disabled aria-label="Frame">
+        <select id="speed" class="ghost" aria-label="Speed" style="background:#222838;color:var(--text);border:0;border-radius:8px;padding:9px">
+          <option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="panel">
+      <dl>
+        <dt>Prompt sent</dt><dd id="m-up">-</dd>
+        <dt>Data received</dt><dd id="m-down">-</dd>
+        <dt>Same joints as float32</dt><dd id="m-f32">-</dd>
+        <dt>Same motion as tokens</dt><dd id="m-tok">-</dd>
+        <dt>Round trip</dt><dd id="m-rtt">-</dd>
+        <dt>Server compute</dt><dd id="m-srv">-</dd>
+        <dt>Frames</dt><dd id="m-frames">-</dd>
+      </dl>
+      <p class="note">"Data received" is the size of the HTTP response body as measured by this page. The server sends joints as JSON text, so it is larger than the raw float32 size shown below it. Round trip includes queueing on the shared GPU.</p>
+      <div style="margin-top:12px">
+        <button class="ghost" id="describe" disabled>Describe this motion</button>
+        <p id="caption" class="note" style="color:var(--text);margin-top:8px"></p>
+      </div>
+      <details>
+        <summary>Server settings</summary>
+        <p class="note" style="margin-top:8px">Space URL (the .hf.space address):</p>
+        <input id="base" type="url" placeholder="https://your-name-your-space.hf.space">
+        <div class="row" style="margin-top:8px"><button class="ghost" id="test" type="button">Test connection</button></div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+"use strict";
+const DEFAULT_BASE = "https://shailp-motiongpt.hf.space";   // change in "Server settings" if your Space URL differs
+const FPS_FALLBACK = 20;
+const CHAINS = [[0,2,5,8,11],[0,1,4,7,10],[0,3,6,9,12,15],[9,14,17,19,21],[9,13,16,18,20]];
+const CHAIN_COLORS = [0xd1495b, 0x2e86ab, 0xcccccc, 0x2e86ab, 0xd1495b];
+const EXAMPLES = ["a person walks forward and then turns around","a person waves with their right hand","a person jumps up and down","a person walks in a circle","a person kicks with their left leg"];
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try { return localStorage.getItem(k) || d; } catch(e){ return d; } },
+  set(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
+};
+function baseUrl(){ return ($("base").value.trim() || DEFAULT_BASE).replace(/\/+$/, ""); }
+function setStatus(msg, err){ const s = $("status"); s.textContent = msg; s.className = err ? "err" : ""; }
+function fmtBytes(n){ return n < 1024 ? n + " B" : (n/1024).toFixed(1) + " KB"; }
+
+/* ---------- API: plain HTTP against Gradio's documented call endpoints ---------- */
+async function callEndpoint(name, args){
+  const base = baseUrl();
+  let prefix = "/gradio_api";
+  let r = await fetch(base + prefix + "/call/" + name, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ data: args }) });
+  if (r.status === 404) {                                  // older Gradio versions have no /gradio_api prefix
+    prefix = "";
+    r = await fetch(base + "/call/" + name, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ data: args }) });
+  }
+  if (!r.ok) throw new Error("Server answered " + r.status + " to the request");
+  const { event_id } = await r.json();
+  const res = await fetch(base + prefix + "/call/" + name + "/" + event_id);
+  if (!res.ok || !res.body) throw new Error("Server answered " + res.status + " when fetching the result");
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let text = "", bytes = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    bytes += value.length;
+    text += dec.decode(value, { stream:true });
+  }
+  const m = text.match(/event: (complete|error)\s*\ndata: ([\s\S]*?)(?:\n\n|$)/);
+  if (!m) throw new Error("Unexpected reply from the server");
+  if (m[1] === "error") throw new Error("The model reported an error (possibly out of GPU quota; try again later).");
+  return { result: JSON.parse(m[2])[0], bytes };
+}
+
+/* ---------- 3D viewer ---------- */
+let renderer, scene, camera, controls, joints = null, fps = FPS_FALLBACK, frame = 0, playing = false, lastT = 0, acc = 0;
+const sph = [], bones = [];
+function initViewer(){
+  const el = $("view");
+  renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  el.appendChild(renderer.domElement);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0e14);
+  camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100); camera.position.set(2.6, 1.6, 3.2);
+  controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.set(0, 0.9, 0); controls.enableDamping = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 0.9));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.7); dl.position.set(3, 6, 2); scene.add(dl);
+  const grid = new THREE.GridHelper(40, 80, 0x3a4256, 0x232a3a); scene.add(grid); window.__grid = grid;
+  const sg = new THREE.SphereGeometry(0.035, 12, 12), sm = new THREE.MeshStandardMaterial({ color:0xf2f2f2 });
+  for (let i = 0; i < 22; i++) { const m = new THREE.Mesh(sg, sm); scene.add(m); sph.push(m); }
+  const cg = new THREE.CylinderGeometry(0.02, 0.02, 1, 8);
+  CHAINS.forEach((chain, ci) => {
+    const mat = new THREE.MeshStandardMaterial({ color: CHAIN_COLORS[ci] });
+    for (let k = 0; k < chain.length - 1; k++) { const m = new THREE.Mesh(cg, mat); scene.add(m); bones.push({ m, a: chain[k], b: chain[k+1] }); }
+  });
+  addEventListener("resize", resize); resize();
+  requestAnimationFrame(tick);
+}
+function resize(){ const el = $("view"); renderer.setSize(el.clientWidth, el.clientHeight, false); camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); }
+const UP = new THREE.Vector3(0, 1, 0), va = new THREE.Vector3(), vb = new THREE.Vector3(), vd = new THREE.Vector3();
+function pose(f){
+  if (!joints) return;
+  const J = joints[f];
+  for (let i = 0; i < 22; i++) sph[i].position.set(J[i][0], J[i][1], J[i][2]);
+  for (const b of bones) {
+    va.set(...J[b.a]); vb.set(...J[b.b]); vd.subVectors(vb, va);
+    const len = vd.length() || 1e-6;
+    b.m.position.copy(va).addScaledVector(vd, 0.5); b.m.scale.set(1, len, 1);
+    b.m.quaternion.setFromUnitVectors(UP, vd.normalize());
+  }
+  // follow the root and keep the camera offset, so walking stays in view; the grid stays in the world
+  const rx = J[0][0], rz = J[0][2], dx = rx - controls.target.x, dz = rz - controls.target.z;
+  controls.target.x += dx; controls.target.z += dz; camera.position.x += dx; camera.position.z += dz;
+  $("overlay").textContent = "frame " + (f + 1) + " / " + joints.length;
+  $("scrub").value = f;
+}
+function tick(t){
+  requestAnimationFrame(tick);
+  if (playing && joints) {
+    acc += (t - lastT) / 1000 * fps * parseFloat($("speed").value);
+    while (acc >= 1) { frame = (frame + 1) % joints.length; acc -= 1; }
+    pose(frame);
+  }
+  lastT = t; controls.update(); renderer.render(scene, camera);
+}
+function loadMotion(j, f){
+  // put feet on the ground: shift so the lowest joint over the clip sits at y = 0
+  let minY = Infinity; for (const fr of j) for (const p of fr) if (p[1] < minY) minY = p[1];
+  joints = j.map(fr => fr.map(p => [p[0], p[1] - minY, p[2]]));
+  fps = f || FPS_FALLBACK; frame = 0; acc = 0; playing = true;
+  const s = $("scrub"); s.max = joints.length - 1; s.disabled = false; $("play").disabled = false; $("play").textContent = "Pause";
+  const r0 = joints[0][0]; controls.target.set(r0[0], 0.9, r0[2]); camera.position.set(r0[0] + 2.6, 1.6, r0[2] + 3.2);
+  pose(0);
+}
+
+/* ---------- UI ---------- */
+let clips = [], current = 0;
+function showClip(i, rtt, bytes, upBytes){
+  current = i; const c = clips[i];
+  loadMotion(c.joints, c.fps);
+  $("m-f32").textContent = fmtBytes(c.frames * 22 * 3 * 4);
+  $("m-tok").textContent = c.tokens ? fmtBytes(c.tokens.length * 2) + " (" + c.tokens.length + " ids)" : "-";
+  $("m-srv").textContent = c.seconds_on_server + " s";
+  $("m-frames").textContent = c.frames + " (" + (c.frames / c.fps).toFixed(1) + " s)";
+  $("describe").disabled = !c.tokens; $("caption").textContent = "";
+  [...$("takes").children].forEach((b, k) => b.style.outline = k === i ? "2px solid var(--accent)" : "none");
+  setStatus("Prompt used by the model: \u201c" + c.prompt + "\u201d");
+}
+async function generate(){
+  const prompt = $("prompt").value.trim();
+  if (!prompt) { setStatus("Type a prompt first.", true); return; }
+  const n = +$("n").value;
+  $("go").disabled = true; setStatus("Sending the prompt to the server. The first request after idle can take a while.");
+  const t0 = performance.now();
+  try {
+    const args = n > 1 ? [prompt, n] : [prompt, -1];
+    const body = JSON.stringify({ data: args });
+    const { result, bytes } = await callEndpoint(n > 1 ? "generate_batch" : "generate", args);
+    const rtt = (performance.now() - t0) / 1000;
+    clips = n > 1 ? result : [result];
+    $("takes").innerHTML = "";
+    if (clips.length > 1) clips.forEach((c, i) => { const b = document.createElement("button"); b.className = "chip ghost"; b.textContent = "Take " + (i + 1); b.onclick = () => showClip(i); $("takes").appendChild(b); });
+    $("m-up").textContent = fmtBytes(new TextEncoder().encode(body).length);
+    $("m-down").textContent = fmtBytes(bytes) + (clips.length > 1 ? " (all " + clips.length + " takes)" : "");
+    $("m-rtt").textContent = rtt.toFixed(2) + " s";
+    showClip(0);
+  } catch (e) {
+    setStatus((e && e.message ? e.message : String(e)) + " (If this says 'Failed to fetch', check the Space URL in Server settings and that the Space is running.)", true);
+  } finally { $("go").disabled = false; }
+}
+async function describeMotion(){
+  const c = clips[current]; if (!c || !c.tokens) return;
+  $("describe").disabled = true; $("caption").textContent = "Asking the model to describe the motion...";
+  try {
+    const t0 = performance.now();
+    const { result } = await callEndpoint("describe", [c.tokens]);
+    $("caption").textContent = "Model caption: \u201c" + result + "\u201d  (" + ((performance.now() - t0) / 1000).toFixed(2) + " s, sent " + c.tokens.length + " token ids)";
+  } catch (e) { $("caption").textContent = e && e.message ? e.message : String(e); }
+  finally { $("describe").disabled = false; }
+}
+async function testConnection(){
+  setStatus("Testing " + baseUrl() + " ...");
+  try { const r = await fetch(baseUrl() + "/gradio_api/info"); setStatus(r.ok ? "Connected. The Space answered." : "The Space answered " + r.status + ".", !r.ok); }
+  catch (e) { setStatus("Could not reach the Space (wrong URL, Space asleep, or blocked by the browser).", true); }
+}
+$("base").value = store.get("mgpt_base", DEFAULT_BASE);
+$("base").addEventListener("change", () => store.set("mgpt_base", $("base").value.trim()));
+$("go").addEventListener("click", generate);
+$("describe").addEventListener("click", describeMotion);
+$("prompt").addEventListener("keydown", e => { if (e.key === "Enter") generate(); });
+$("test").addEventListener("click", testConnection);
+$("play").addEventListener("click", () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; });
+$("scrub").addEventListener("input", e => { playing = false; $("play").textContent = "Play"; frame = +e.target.value; pose(frame); });
+EXAMPLES.forEach(p => { const b = document.createElement("button"); b.className = "chip ghost"; b.textContent = p.replace("a person ", ""); b.onclick = () => { $("prompt").value = p; }; $("chips").appendChild(b); });
+initViewer();
+</script>
+</body>
+</html>
