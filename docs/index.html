@@ -40,8 +40,12 @@
   <div class="panel">
     <div class="row">
       <input id="prompt" type="text" value="a person walks forward and then turns around" aria-label="Prompt">
+      <select id="n" aria-label="Variations" style="background:#222838;color:var(--text);border:0;border-radius:8px;padding:0 8px">
+        <option value="1" selected>1 take</option><option value="2">2 takes</option><option value="3">3 takes</option><option value="4">4 takes</option>
+      </select>
       <button id="go">Generate</button>
     </div>
+    <div class="chips" id="takes"></div>
     <div class="chips" id="chips"></div>
     <div id="status" role="status"></div>
   </div>
@@ -63,11 +67,16 @@
         <dt>Prompt sent</dt><dd id="m-up">-</dd>
         <dt>Data received</dt><dd id="m-down">-</dd>
         <dt>Same joints as float32</dt><dd id="m-f32">-</dd>
+        <dt>Same motion as tokens</dt><dd id="m-tok">-</dd>
         <dt>Round trip</dt><dd id="m-rtt">-</dd>
         <dt>Server compute</dt><dd id="m-srv">-</dd>
         <dt>Frames</dt><dd id="m-frames">-</dd>
       </dl>
       <p class="note">"Data received" is the size of the HTTP response body as measured by this page. The server sends joints as JSON text, so it is larger than the raw float32 size shown below it. Round trip includes queueing on the shared GPU.</p>
+      <div style="margin-top:12px">
+        <button class="ghost" id="describe" disabled>Describe this motion</button>
+        <p id="caption" class="note" style="color:var(--text);margin-top:8px"></p>
+      </div>
       <details>
         <summary>Server settings</summary>
         <p class="note" style="margin-top:8px">Space URL (the .hf.space address):</p>
@@ -186,25 +195,49 @@ function loadMotion(j, f){
 }
 
 /* ---------- UI ---------- */
+let clips = [], current = 0;
+function showClip(i, rtt, bytes, upBytes){
+  current = i; const c = clips[i];
+  loadMotion(c.joints, c.fps);
+  $("m-f32").textContent = fmtBytes(c.frames * 22 * 3 * 4);
+  $("m-tok").textContent = c.tokens ? fmtBytes(c.tokens.length * 2) + " (" + c.tokens.length + " ids)" : "-";
+  $("m-srv").textContent = c.seconds_on_server + " s";
+  $("m-frames").textContent = c.frames + " (" + (c.frames / c.fps).toFixed(1) + " s)";
+  $("describe").disabled = !c.tokens; $("caption").textContent = "";
+  [...$("takes").children].forEach((b, k) => b.style.outline = k === i ? "2px solid var(--accent)" : "none");
+  setStatus("Prompt used by the model: \u201c" + c.prompt + "\u201d");
+}
 async function generate(){
   const prompt = $("prompt").value.trim();
   if (!prompt) { setStatus("Type a prompt first.", true); return; }
+  const n = +$("n").value;
   $("go").disabled = true; setStatus("Sending the prompt to the server. The first request after idle can take a while.");
   const t0 = performance.now();
   try {
-    const { result, bytes } = await callEndpoint("generate", [prompt]);
+    const args = n > 1 ? [prompt, n] : [prompt, -1];
+    const body = JSON.stringify({ data: args });
+    const { result, bytes } = await callEndpoint(n > 1 ? "generate_batch" : "generate", args);
     const rtt = (performance.now() - t0) / 1000;
-    loadMotion(result.joints, result.fps);
-    $("m-up").textContent = fmtBytes(new TextEncoder().encode(JSON.stringify({ data:[prompt] })).length);
-    $("m-down").textContent = fmtBytes(bytes);
-    $("m-f32").textContent = fmtBytes(result.frames * 22 * 3 * 4);
+    clips = n > 1 ? result : [result];
+    $("takes").innerHTML = "";
+    if (clips.length > 1) clips.forEach((c, i) => { const b = document.createElement("button"); b.className = "chip ghost"; b.textContent = "Take " + (i + 1); b.onclick = () => showClip(i); $("takes").appendChild(b); });
+    $("m-up").textContent = fmtBytes(new TextEncoder().encode(body).length);
+    $("m-down").textContent = fmtBytes(bytes) + (clips.length > 1 ? " (all " + clips.length + " takes)" : "");
     $("m-rtt").textContent = rtt.toFixed(2) + " s";
-    $("m-srv").textContent = result.seconds_on_server + " s";
-    $("m-frames").textContent = result.frames + " (" + (result.frames / result.fps).toFixed(1) + " s)";
-    setStatus("Done. Prompt used by the model: “" + result.prompt + "”");
+    showClip(0);
   } catch (e) {
     setStatus((e && e.message ? e.message : String(e)) + " (If this says 'Failed to fetch', check the Space URL in Server settings and that the Space is running.)", true);
   } finally { $("go").disabled = false; }
+}
+async function describeMotion(){
+  const c = clips[current]; if (!c || !c.tokens) return;
+  $("describe").disabled = true; $("caption").textContent = "Asking the model to describe the motion...";
+  try {
+    const t0 = performance.now();
+    const { result } = await callEndpoint("describe", [c.tokens]);
+    $("caption").textContent = "Model caption: \u201c" + result + "\u201d  (" + ((performance.now() - t0) / 1000).toFixed(2) + " s, sent " + c.tokens.length + " token ids)";
+  } catch (e) { $("caption").textContent = e && e.message ? e.message : String(e); }
+  finally { $("describe").disabled = false; }
 }
 async function testConnection(){
   setStatus("Testing " + baseUrl() + " ...");
@@ -214,6 +247,7 @@ async function testConnection(){
 $("base").value = store.get("mgpt_base", DEFAULT_BASE);
 $("base").addEventListener("change", () => store.set("mgpt_base", $("base").value.trim()));
 $("go").addEventListener("click", generate);
+$("describe").addEventListener("click", describeMotion);
 $("prompt").addEventListener("keydown", e => { if (e.key === "Enter") generate(); });
 $("test").addEventListener("click", testConnection);
 $("play").addEventListener("click", () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; });

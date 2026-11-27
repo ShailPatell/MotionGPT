@@ -2,7 +2,7 @@
 
 Runs as a Hugging Face Space (Gradio SDK, ZeroGPU) and also in Colab for testing.
 First start bootstraps the authors' code: clone, patch for current libraries, download weights.
-API (gradio_client):  generate(prompt) -> dict with joints;  render_preview(result) -> gif path
+API (gradio_client): generate(prompt, seed) -> dict; generate_batch(prompt, n) -> list; describe(tokens) -> caption; render_preview(result) -> gif path
 """
 import json, os, shutil, subprocess, sys, time
 
@@ -127,25 +127,69 @@ MODEL = load_model()
 print(f"model ready in {time.time() - t0:.1f} s", flush=True)
 
 
-@GPU
-def generate(prompt: str) -> dict:
-    """Text -> motion. Returns {'prompt', 'fps', 'frames', 'joints': [frames][22][3] (Y-up, metres)}."""
+def _decode(tokens):
+    """Motion tokens -> joints (frames, 22, 3), same decode path as MotionGPT.forward()."""
+    feats = MODEL.vae.decode(tokens)
+    return MODEL.feats2joints(feats)[0].detach().cpu().numpy().astype(np.float32)
+
+
+def _clean_prompt(prompt):
     prompt = (prompt or "").strip()
     if not prompt:
         raise gr.Error("Please type a prompt.")
     if not prompt.lower().startswith("generate"):       # the model was instruction-tuned on "Generate ..."
         prompt = "Generate " + prompt[0].lower() + prompt[1:]
+    return prompt
+
+
+def _one(prompt):
     t = time.time()
     with torch.no_grad():
-        out = MODEL({"length": [0], "text": [prompt]}, task="t2m")
-    joints = out["joints"][0][: out["length"][0]].detach().cpu().numpy().astype(np.float32)
+        outs, _ = MODEL.lm.generate_direct([prompt], do_sample=True)
+        tokens = outs[0]
+        if tokens.numel() < 2:
+            raise gr.Error("The model produced no motion for this prompt. Try rewording it.")
+        joints = _decode(tokens)
     return {
         "prompt": prompt,
         "fps": FPS,
         "frames": int(joints.shape[0]),
         "seconds_on_server": round(time.time() - t, 2),
+        "tokens": [int(x) for x in tokens.cpu().tolist()],   # the whole motion as ~50 integers
         "joints": np.round(joints, 3).tolist(),
     }
+
+
+@GPU
+def generate(prompt: str, seed: int = -1) -> dict:
+    """Text -> motion. Returns prompt, fps, frames, tokens, and joints [frames][22][3] (Y-up, metres)."""
+    prompt = _clean_prompt(prompt)
+    if seed is not None and seed >= 0:
+        torch.manual_seed(int(seed))
+    return _one(prompt)
+
+
+@GPU
+def generate_batch(prompt: str, n: int = 3) -> list:
+    """Several different samples of the same prompt (the output is sampled, so each one differs)."""
+    prompt = _clean_prompt(prompt)
+    n = max(1, min(int(n), 4))
+    return [_one(prompt) for _ in range(n)]
+
+
+@GPU
+def describe(tokens: list) -> str:
+    """Motion -> text. Takes the motion tokens returned by generate() and returns a caption."""
+    try:
+        ids = [int(x) for x in tokens]
+    except Exception:
+        raise gr.Error("tokens must be a list of integers.")
+    if not (2 <= len(ids) <= 200) or min(ids) < 0 or max(ids) > 511:
+        raise gr.Error("tokens must be 2 to 200 integers between 0 and 511.")
+    t = torch.tensor(ids, dtype=torch.long, device=MODEL.device)
+    with torch.no_grad():
+        caps = MODEL.lm.generate_conditional(motion_tokens=[t], lengths=[len(ids)], task="m2t", stage="test")
+    return caps[0]
 
 
 def render_preview(result: dict) -> str:
@@ -165,6 +209,8 @@ with gr.Blocks(title="MotionGPT as a service") as demo:
         gif = gr.Image(label="Preview", type="filepath")
         raw = gr.JSON(label="Result (joints truncated in view)")
     stash = gr.State()
+    desc_btn = gr.Button("Describe this motion")
+    caption = gr.Textbox(label="Caption written by the model", interactive=False)
 
     def ui_generate(p):
         r = generate(p)
@@ -174,8 +220,11 @@ with gr.Blocks(title="MotionGPT as a service") as demo:
         return gif_path, shown, r
 
     go.click(ui_generate, box, [gif, raw, stash], api_name=False)
+    desc_btn.click(lambda r: describe(r["tokens"]) if r else "Generate a motion first.", stash, caption, api_name=False)
     # public API endpoints for the separate client
     gr.api(generate, api_name="generate")
+    gr.api(generate_batch, api_name="generate_batch")
+    gr.api(describe, api_name="describe")
     gr.api(render_preview, api_name="render_preview")
 
 if __name__ == "__main__":

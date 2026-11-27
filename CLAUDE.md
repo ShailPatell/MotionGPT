@@ -7,7 +7,8 @@ Fork: https://github.com/ShailPatell/MotionGPT. Model: MotionGPT (Jiang et al., 
 - Milestone 2 done: inference in Colab (T4). Notebook `MotionGPT_Milestone2_Colab_v2.ipynb`, write-up `MILESTONE2.md`, outputs in `milestone2_outputs/`. Deck published as a Claude Slides artifact (13 slides).
 - Milestone 3 (in progress): AI as a service. A cloud host runs the model, a separate GUI client calls it. Bonus: 10 pts for phone, 10 pts for training/eval (confirm with instructor if it applies).
 - Chosen host: Hugging Face Space, Gradio SDK, ZeroGPU (free; GPU only while a function runs; free account gets about 5 GPU minutes a day).
-- Server code is in `space/` (app.py, requirements.txt, README.md, render_motion.py, colab_test.txt). NOT yet tested. Next step: run it in Colab on a T4 using colab_test.txt, then create the Space and upload `space/` contents.
+- Server code is in `space/`; it is deployed and working on a ZeroGPU Space (text to motion verified). `generate_batch` and `describe` were added later and are untested on the real model. Web client is `docs/index.html` (tested only against a mock server). See MILESTONE3.md.
+- User decisions: skipping the training bonus and HPC; not asking the instructor (treats the phone browser as counting); no Colab.
 - Do not overwrite the repo-root `app.py`; that is the upstream demo. The Space's app.py lives in `space/`.
 
 ## Facts that matter
