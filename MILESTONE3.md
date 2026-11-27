@@ -22,6 +22,8 @@ A text prompt goes to a server that runs MotionGPT. The server returns a motion,
 | `generate` | `prompt`, `seed` (-1 for random) | `{prompt, fps, frames, tokens, joints}` |
 | `generate_batch` | `prompt`, `n` (1 to 4) | list of the above, one per sample |
 | `describe` | `tokens` (ids from `generate`) | caption string (motion to text) |
+| `predict` | `tokens` | same dict, plus `given` frame ranges. Keeps the first fifth of the motion, the model writes the rest. |
+| `inbetween` | `tokens` | same dict, plus `given`. Keeps the first and last quarter, the model fills the middle. |
 
 `joints` is `[frame][22][3]`, Y-up, metres, 20 fps. `tokens` is the same motion as about 50 integers from the VQ-VAE codebook (0 to 511).
 
@@ -55,4 +57,5 @@ Open "Server settings" and paste the Space URL (or `http://127.0.0.1:7860` for a
 - The model is the authors' pretrained checkpoint, trained on HumanML3D. I did not download or use the dataset.
 - It handles common whole-body actions well and is weak on rare or floor poses (for example kneeling on one knee gave a crouch). Output is sampled, so repeated runs differ.
 - Free ZeroGPU accounts get a few GPU minutes a day.
-- `describe` (motion to text) and `generate_batch` were added after the first deployment and are tested only against a mock server so far.
+- `describe`, `predict`, `inbetween` and `generate_batch` were added after the first deployment. They follow the authors' own code paths (`demo.py` and `mgpt_lm.py`) but I have only tested the client against a mock server, not these endpoints on the real model.
+- `inbetween` re-decodes the given motion from its tokens, so the first and last quarter are the model's reconstruction of the input, not the exact original.
