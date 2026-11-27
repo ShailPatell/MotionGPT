@@ -71,6 +71,13 @@ def bootstrap():
         if os.path.exists("deps/t2m/glove") and not os.path.exists("deps/glove/our_vab_data.npy"):
             shutil.copytree("deps/t2m/glove", "deps/glove", dirs_exist_ok=True)
 
+    # spaCy English model (the repo's text metrics load it while the model is being built)
+    import spacy
+    try:
+        spacy.load("en_core_web_sm")
+    except OSError:
+        sh(f"{sys.executable} -m spacy download en_core_web_sm")
+
     # Weights from Hugging Face (not git-lfs: a missing git-lfs silently saves tiny stub files)
     from huggingface_hub import snapshot_download
     if not os.path.exists("deps/flan-t5-base/model.safetensors"):
