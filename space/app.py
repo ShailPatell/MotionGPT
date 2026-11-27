@@ -2,7 +2,7 @@
 
 Runs as a Hugging Face Space (Gradio SDK, ZeroGPU) and also in Colab for testing.
 First start bootstraps the authors' code: clone, patch for current libraries, download weights.
-API (gradio_client): generate(prompt, seed) -> dict; generate_batch(prompt, n) -> list; describe(tokens) -> caption; render_preview(result) -> gif path
+API (gradio_client): generate(prompt, seed) -> dict; generate_batch(prompt, n) -> list; describe(tokens) -> caption; predict(tokens) / inbetween(tokens) -> dict; render_preview(result) -> gif path
 """
 import json, os, shutil, subprocess, sys, time
 
@@ -192,6 +192,70 @@ def describe(tokens: list) -> str:
     return caps[0]
 
 
+def _check_tokens(tokens):
+    try:
+        ids = [int(x) for x in tokens]
+    except Exception:
+        raise gr.Error("tokens must be a list of integers.")
+    if not (8 <= len(ids) <= 200) or min(ids) < 0 or max(ids) > 511:
+        raise gr.Error("tokens must be 8 to 200 integers between 0 and 511 (use the tokens from generate).")
+    return torch.tensor(ids, dtype=torch.long, device=MODEL.device)
+
+
+def _pack(task, prompt, joints, tokens, given, t0):
+    return {
+        "task": task, "prompt": prompt, "fps": FPS, "frames": int(joints.shape[0]),
+        "seconds_on_server": round(time.time() - t0, 2),
+        "given": given,                                       # frame ranges [start, end) that came from the input motion
+        "tokens": [int(x) for x in tokens.cpu().tolist()],
+        "joints": np.round(joints, 3).tolist(),
+    }
+
+
+@GPU
+def predict(tokens: list) -> dict:
+    """Motion prediction: keep the first fifth of the motion and let the model continue it."""
+    t0 = time.time()
+    t = _check_tokens(tokens)
+    n = int(t.numel())
+    ms = MODEL.lm.motion_token_to_string([t], [n])[0].split(">")
+    split = n // 5 + 1
+    prompt = "Predict motion: " + ">".join(ms[:split]) + f"><motion_id_{MODEL.lm.m_codebook_size + 1}>"
+    with torch.no_grad():
+        outs, _ = MODEL.lm.generate_direct([prompt], max_length=128, do_sample=True)
+        head = t[: n // 5]
+        cont = torch.clamp(outs[0], 0, 511)
+        if cont.numel() < 1:
+            raise gr.Error("The model returned no continuation. Try again.")
+        full = torch.cat((head, cont))
+        joints = _decode(full)
+    return _pack("predict", "Predict motion", joints, full, [[0, int(head.numel()) * 4]], t0)
+
+
+@GPU
+def inbetween(tokens: list) -> dict:
+    """Motion in-between: keep the first and last quarter and let the model fill in the middle."""
+    t0 = time.time()
+    t = _check_tokens(tokens)
+    n = int(t.numel())
+    ms = MODEL.lm.motion_token_to_string([t], [n])[0].split(">")
+    split2, split3 = n // 4 + 1, n // 4 * 3 + 1
+    masked = ">".join(ms[:split2]) + ">" + f"<motion_id_{MODEL.lm.m_codebook_size + 2}>" * (split3 - split2) + ">".join(ms[split3:])
+    prompt = "Complete the masked motion: " + masked
+    with torch.no_grad():
+        feats0 = MODEL.vae.decode(t)                          # the given motion as features, (1, T, 263)
+        T = int(feats0.shape[1])
+        outs, _ = MODEL.lm.generate_direct([prompt], max_length=128, do_sample=True)
+        gen = torch.clamp(outs[0], 0, 511)
+        if gen.numel() < 2:
+            raise gr.Error("The model returned no motion for the gap. Try again.")
+        mid = MODEL.vae.decode(gen)[:, T // 4: T // 4 * 3]
+        feats = torch.cat((feats0[:, : T // 4], mid, feats0[:, T // 4 * 3:]), dim=1)
+        joints = MODEL.feats2joints(feats)[0].detach().cpu().numpy().astype(np.float32)
+    tail_start = T // 4 + int(mid.shape[1])
+    return _pack("inbetween", "Complete the masked motion", joints, gen, [[0, T // 4], [tail_start, int(joints.shape[0])]], t0)
+
+
 def render_preview(result: dict) -> str:
     """Server-side preview GIF (CPU). API clients can skip this and draw the joints themselves."""
     from render_motion import render
@@ -225,6 +289,8 @@ with gr.Blocks(title="MotionGPT as a service") as demo:
     gr.api(generate, api_name="generate")
     gr.api(generate_batch, api_name="generate_batch")
     gr.api(describe, api_name="describe")
+    gr.api(predict, api_name="predict")
+    gr.api(inbetween, api_name="inbetween")
     gr.api(render_preview, api_name="render_preview")
 
 if __name__ == "__main__":
