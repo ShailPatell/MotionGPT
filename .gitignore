@@ -1,0 +1,4 @@
+# downloaded by space/app.py on first run (several GB)
+space/MotionGPT/
+space/.venv/
+__pycache__/

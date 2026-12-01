@@ -35,9 +35,7 @@ A text prompt goes to a server that runs MotionGPT. The server returns a motion,
 ## Run the server on your own GPU instead
 ```
 cd space
-python3 -m venv ~/mgpt && source ~/mgpt/bin/activate
-pip install -r requirements.txt gradio
-python app.py            # serves http://127.0.0.1:7860
+./run_local.sh           # venv + pinned versions (requirements-local.txt) + python app.py, serves http://127.0.0.1:7860
 ```
 On Windows use WSL2 (Ubuntu). The bootstrap uses bash, git and tar.
 

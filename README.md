@@ -1,3 +1,35 @@
+# Milestone 3: MotionGPT as a service (read this first)
+
+A text prompt goes to a server that runs MotionGPT. The server returns the motion (22 3D joints per frame) and a separate web page draws it.
+The model, weights and task logic are from the authors' repo (Jiang et al., NeurIPS 2023, linked below). The server wrapper, the fixes that make it run with current libraries, and the client are mine.
+
+| Part | Where |
+|---|---|
+| Server (Gradio API, ZeroGPU Space) | `space/app.py` |
+| Web client (three.js, no install) | `docs/index.html` |
+| Full notes, API table, limits | `MILESTONE3.md` |
+| Milestone 2 (Colab inference replication) | `MotionGPT_Milestone2_Colab_v2.ipynb`, `MILESTONE2.md` |
+
+## Fastest way to check it (no install)
+1. Hosted server: https://huggingface.co/spaces/ShailP/MotionGPT (it may need a minute to wake up, and free GPU time is limited per day).
+2. Download `docs/index.html` and double-click it (or serve the `docs/` folder). In "Server settings" paste the Space's `.hf.space` URL, click Test connection, then Generate.
+
+## Run the server yourself (Linux or WSL2 Ubuntu)
+Needs Python 3.10+ with `python3-venv`, git, tar, bash, about 10 GB free disk, and an NVIDIA GPU (a 6 GB laptop RTX 3060 was enough; CPU-only is untested).
+```
+git clone https://github.com/ShailPatell/MotionGPT.git
+cd MotionGPT/space
+./run_local.sh            # creates .venv, installs pinned versions, starts the server
+```
+The first run downloads about 5 GB (evaluator files from Google Drive, the Flan-T5 files and the MotionGPT checkpoint from Hugging Face) and took me about 30 minutes. Wait for `model ready` and `Running on local URL: http://127.0.0.1:7860`.
+Then serve the client in a second terminal: `cd MotionGPT/docs && python3 -m http.server 8000`, open http://localhost:8000, set Server settings to `http://127.0.0.1:7860`, and click Generate.
+
+Troubleshooting: if the Google Drive download fails with a quota error, wait and rerun. It resumes from what is already downloaded. If pip cannot find a package, check your internet or DNS and rerun.
+
+What was changed in the authors' code, and what is and is not verified, is in `MILESTONE3.md`.
+
+---
+
 <div align= "center">
     <h1> Official repo for MotionGPT <img src="./assets/images/avatar_bot.jpg" width="35px"></h1>
 

@@ -1,0 +1,25 @@
+# Exact versions that worked when I ran the server on a laptop (WSL2 Ubuntu, Python 3.12, RTX 3060) on 2026-11-27.
+# Use this file for a reproducible local install. (requirements.txt is the looser file used by the Hugging Face Space.)
+torch==2.8.0
+transformers==5.24.1
+huggingface_hub==2.5.0
+gradio==6.32.0
+numpy==2.2.6
+pytorch_lightning==2.6.6
+torchmetrics==1.9.0
+omegaconf==2.4.0
+spacy==3.8.18
+smplx==0.1.28
+trimesh==5.2.2
+matplotlib==3.11.2
+scikit-image==0.26.0
+h5py==3.16.0
+imageio==2.38.2
+einops==0.8.2
+rich==15.0.0
+bert_score==0.3.13
+gdown==6.5.2
+ftfy==6.3.1
+more-itertools==11.2.1
+natsort==8.4.0
+shortuuid==1.0.13
