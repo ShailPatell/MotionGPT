@@ -1,31 +1,37 @@
 # MotionGPT project: context for Claude Code
 
-Owner: Shail Patel (solo). Course: ITCS 6166 style project, "generative AI saves bandwidth", deployed as client-server.
+Owner: Shail Patel (solo). Course project, "generative AI saves bandwidth", deployed as client-server.
 Fork: https://github.com/ShailPatell/MotionGPT. Model: MotionGPT (Jiang et al., NeurIPS 2023), upstream OpenMotionLab/MotionGPT.
+The user's machine: Windows laptop, RTX 3060 (6 GB), WSL2 Ubuntu, Python 3.12. Work inside WSL (repo at ~/MotionGPT, venv at ~/mgpt).
 
 ## Where things stand
-- Milestone 2 done: inference in Colab (T4). Notebook `MotionGPT_Milestone2_Colab_v2.ipynb`, write-up `MILESTONE2.md`, outputs in `milestone2_outputs/`. Deck published as a Claude Slides artifact (13 slides).
-- Milestone 3 (in progress): AI as a service. A cloud host runs the model, a separate GUI client calls it. Bonus: 10 pts for phone, 10 pts for training/eval (confirm with instructor if it applies).
-- Chosen host: Hugging Face Space, Gradio SDK, ZeroGPU (free; GPU only while a function runs; free account gets about 5 GPU minutes a day).
-- Server code is in `space/`; it is deployed and working on a ZeroGPU Space (text to motion verified). `generate_batch` and `describe` were added later and are untested on the real model. Web client is `docs/index.html` (tested only against a mock server). See MILESTONE3.md.
-- User decisions: skipping the training bonus and HPC; not asking the instructor (treats the phone browser as counting); no Colab.
-- Do not overwrite the repo-root `app.py`; that is the upstream demo. The Space's app.py lives in `space/`.
+- Milestone 2 (Colab inference replication) is done: `MotionGPT_Milestone2_Colab_v2.ipynb`, `MILESTONE2.md`, `milestone2_outputs/`.
+- Milestone 3 (AI as a service) is nearly done. Read `README.md` (top section) and `MILESTONE3.md`.
+  - Server: `space/app.py` (Gradio API). Endpoints: generate, generate_batch, describe (motion to text), predict, inbetween, render_preview. Runs locally (`space/run_local.sh`) and on a Hugging Face ZeroGPU Space (ShailP/MotionGPT).
+  - Client: `docs/index.html` (three.js, calls the API). Verified: text to motion works on the real model, locally and on the Space (old app.py).
+  - NOT yet verified on the real model: describe, predict, inbetween, generate_batch (the "N takes" option). The Space still has the older app.py until the user re-uploads `space/app.py`.
+  - GitHub Pages for `docs/` is not yet enabled.
+- Evaluation: `eval/prompts.md` has 10 prompts taken from the HumanML3D test split (captions only); `eval/results_template.csv` is for the results. The user runs these by hand in the client.
 
 ## Facts that matter
 - Output: (frames, 22 joints, 3), Y-up, 20 fps, max 196 frames. Generation samples, so runs differ.
-- Silent bug: newer transformers ties lm_head to input embeddings, but the checkpoint stores two tensors. Untie and load both (done in space/app.py). Symptom without it: 4-frame outputs, no error.
-- Patches applied to upstream: HumanML3D.py (nfeats = 263, skips dataset), mgpt_lm.py (attention mask), plus the untie fix.
-- Motion-to-text needs a 263-feature HumanML3D file, not joints. Plan: a "describe this motion" button on generated clips. Video upload (pose estimator -> HumanML3D features -> m2t) is a stretch goal, untested.
-- Sizes: motion about 52 KB as float32, JSON text will be about 100 KB; a prompt about 50 B; tokens about 55 B. Measure real bytes and latency for the final presentation.
-- HumanML3D dataset was not built (needs AMASS); do not claim it was used.
+- Silent bug: newer transformers ties lm_head to the input embeddings, but the checkpoint stores two tensors. `space/app.py` untangles them (DIAG line in the log). Without it the output is garbage and there is no error. Keep this fix.
+- Patches to upstream (applied by app.py at startup): HumanML3D.py (nfeats = 263, skips the dataset), mgpt_lm.py (attention mask).
+- Motion-to-text, prediction and in-between take motion TOKENS (from `generate`), not video. The paper has no video input.
+- Measured once: 80 frames, JSON response 111.5 KB, same joints as float32 20.6 KB, round trip 2.88 s, server compute 0.85 s.
+- The HumanML3D motion data was never built or used (needs AMASS). Only captions are used for evaluation prompts. Do not claim otherwise.
+- The first server start downloads about 5 GB (Google Drive evaluator file, Flan-T5, checkpoint). Files land in `space/MotionGPT/` (gitignored). Do not commit them.
+- Commits in this repo are authored as Claude (noreply@anthropic.com). Do not rewrite or force-push history unless the user asks.
 
 ## Rules from the user
 - First person singular in any script or slide text (never "we").
 - Do not claim things that were not done or measured.
+- The user decided: no training bonus or HPC, no Colab, not asking the instructor, video/GIF upload is dropped.
 
 ## Open items
-- Run the Colab test, fix failures, create the Space, deploy.
-- Build a separate client (web page) that calls the Space API with gradio_client / JS client, and draws joints.
-- Add /describe endpoint for motion to text.
-- PyTorch version placeholder on slide 6 of the deck; slide 2 wording fixes.
-- Optional: Blender/SMPL mesh rendering via fit.py + render.py (needs SMPL model files).
+1. Run the server locally and test describe / predict / inbetween / N takes; fix whatever breaks.
+2. User re-uploads `space/app.py` to the Space; test the client against it.
+3. Enable GitHub Pages (branch main, folder /docs) and add the link to the README.
+4. Run the 10-prompt evaluation, fill `eval/results_template.csv`.
+5. Milestone 3 slides, using the measured numbers and the evaluation results (honest limitations).
+6. Milestone 2 deck loose ends: PyTorch version on slide 6, slide 2 wording.
