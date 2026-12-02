@@ -253,7 +253,11 @@ def inbetween(tokens: list) -> dict:
         feats = torch.cat((feats0[:, : T // 4], mid, feats0[:, T // 4 * 3:]), dim=1)
         joints = MODEL.feats2joints(feats)[0].detach().cpu().numpy().astype(np.float32)
     tail_start = T // 4 + int(mid.shape[1])
-    return _pack("inbetween", "Complete the masked motion", joints, gen, [[0, T // 4], [tail_start, int(joints.shape[0])]], t0)
+    # Return tokens spliced the same way as the joints (1 token = 4 frames), so Describe / Continue / Fill
+    # on this result work on the motion that is shown, not on the model's raw sequence with its own ends.
+    q, q3 = n // 4, n // 4 * 3
+    spliced = torch.cat((t[:q], gen[q:q3], t[q3:]))
+    return _pack("inbetween", "Complete the masked motion", joints, spliced, [[0, T // 4], [tail_start, int(joints.shape[0])]], t0)
 
 
 def render_preview(result: dict) -> str:
