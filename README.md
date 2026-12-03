@@ -1,32 +1,70 @@
-# Milestone 3: MotionGPT as a service (read this first)
+# MotionGPT as a service
 
-A text prompt goes to a server that runs MotionGPT. The server returns the motion (22 3D joints per frame) and a separate web page draws it.
-The model, weights and task logic are from the authors' repo (Jiang et al., NeurIPS 2023, linked below). The server wrapper, the fixes that make it run with current libraries, and the client are mine.
+You type a sentence such as "a person walks forward". A server runs the MotionGPT model and returns a 3D motion (22 joints per frame, 20 frames per second). A separate web page draws it as a moving skeleton. The page can also describe a motion in words, continue it, and fill in its middle.
 
-| Part | Where |
-|---|---|
-| Server (Gradio API, ZeroGPU Space) | `space/app.py` |
-| Web client (three.js, no install) | `docs/index.html` |
-| Full notes, API table, limits | `MILESTONE3.md` |
-| Milestone 2 (Colab inference replication) | `MotionGPT_Milestone2_Colab_v2.ipynb`, `MILESTONE2.md` |
+The model and its weights come from the authors' project (Jiang et al., NeurIPS 2023, linked further down). The server wrapper, the fixes that let it run with current libraries, the web page and the evaluation are mine. I did no training.
 
-## Fastest way to check it (no install)
-1. Hosted server: https://huggingface.co/spaces/ShailP/MotionGPT (it may need a minute to wake up, and free GPU time is limited per day).
-2. Download `docs/index.html` and double-click it (or serve the `docs/` folder). In "Server settings" paste the Space's `.hf.space` URL, click Test connection, then Generate.
+## Try it online (nothing to install)
 
-## Run the server yourself (Linux or WSL2 Ubuntu)
-Needs Python 3.10+ with `python3-venv`, git, tar, bash, about 10 GB free disk, and an NVIDIA GPU (a 6 GB laptop RTX 3060 was enough; CPU-only is untested).
+- Web page: https://shailpatell.github.io/MotionGPT/
+- Server: https://huggingface.co/spaces/ShailP/MotionGPT (free hardware, so the first request after a quiet period waits while it wakes up)
+
+Open the web page, press **Test connection**, type a prompt and press **Generate**.
+
+## Run everything on your own computer
+
+You need Linux, or Windows with WSL2 (Ubuntu). You also need Python 3.10 or newer, git, about 10 GB of free disk space and an internet connection. A graphics card is optional: I ran it on a laptop GPU (RTX 3060, 6 GB) and on a CPU only.
+
 ```
 git clone https://github.com/ShailPatell/MotionGPT.git
 cd MotionGPT/space
-./run_local.sh            # creates .venv, installs pinned versions, starts the server
+./run_local.sh
 ```
-The first run downloads about 5 GB (evaluator files from Google Drive, the Flan-T5 files and the MotionGPT checkpoint from Hugging Face) and took me about 30 minutes. Wait for `model ready` and `Running on local URL: http://127.0.0.1:7860`.
-Then serve the client in a second terminal: `cd MotionGPT/docs && python3 -m http.server 8000`, open http://localhost:8000, set Server settings to `http://127.0.0.1:7860`, and click Generate.
 
-Troubleshooting: if the Google Drive download fails with a quota error, wait and rerun. It resumes from what is already downloaded. If pip cannot find a package, check your internet or DNS and rerun.
+That one command creates a virtual environment, installs the exact library versions I used, starts the web page on port 8000 and starts the server on port 7860.
 
-What was changed in the authors' code, and what is and is not verified, is in `MILESTONE3.md`.
+The first run downloads about 5 GB (evaluator files from Google Drive, the Flan-T5 files and the MotionGPT checkpoint from Hugging Face). It took me about 30 minutes. Later runs load the model in under a minute.
+
+When the terminal shows `model ready`, open this address in your browser:
+
+```
+http://localhost:8000/?server=http://127.0.0.1:7860
+```
+
+Press **Test connection**, then **Generate**. Press Ctrl+C in the terminal to stop both.
+
+**If something goes wrong**
+
+- Google Drive says the download quota is exceeded: wait a while and run `./run_local.sh` again. It continues from what it already has.
+- pip cannot find a package: check your internet connection and run it again.
+- `python3 -m venv` fails: run `sudo apt install python3-venv`.
+- Port 8000 or 7860 is busy: close the other program using it.
+- A CPU-only machine works but is slower: a motion took me about 6 seconds on a 2-core laptop CPU.
+
+## Repeat my evaluation
+
+The ten prompts are in `eval/prompts.md`. With a server running (the online one or your own), run:
+
+```
+pip install gradio_client numpy
+python eval/run_eval.py raw.json http://127.0.0.1:7860
+python eval/measure.py raw.json measures.json
+```
+
+`run_eval.py` sends each prompt twice and saves the motions and timings. `measure.py` computes numbers from the joints (distance walked, turning angle, jump height and so on). My results for the 20 runs are in `eval/results.csv`, and `MILESTONE3_FINDINGS.md` has the notes. Generation is random, so your runs will differ from mine.
+
+## What is in this repository
+
+| Path | What it is |
+|---|---|
+| `space/app.py` | The server (a Gradio API). It downloads the authors' code, applies three fixes, loads the model and exposes the endpoints |
+| `space/run_local.sh` | Starts the server and the web page locally |
+| `space/requirements-local.txt` | Exact library versions for a local run (`requirements.txt` is the looser file used by the Hugging Face Space) |
+| `docs/index.html` | The web page (one file, three.js, no build step) |
+| `eval/` | The ten prompts, the two scripts and my results |
+| `MILESTONE3.md` | The endpoints, the fixes to the authors' code, how to deploy the Space |
+| `MILESTONE3_FINDINGS.md` | Results, timings, data sizes, problems and limits |
+| `MotionGPT_Milestone2_Colab_v2.ipynb`, `MILESTONE2.md` | Milestone 2: running the model in Google Colab |
 
 ---
 

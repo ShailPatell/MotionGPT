@@ -270,7 +270,7 @@ async function testConnection(){
   try { const r = await fetch(baseUrl() + "/gradio_api/info"); setStatus(r.ok ? "Connected. The Space answered." : "The Space answered " + r.status + ".", !r.ok); }
   catch (e) { setStatus("Could not reach the Space (wrong URL, Space asleep, or blocked by the browser).", true); }
 }
-$("base").value = store.get("mgpt_base", DEFAULT_BASE);
+$("base").value = new URLSearchParams(location.search).get("server") || store.get("mgpt_base", DEFAULT_BASE);
 $("base").addEventListener("change", () => store.set("mgpt_base", $("base").value.trim()));
 $("go").addEventListener("click", generate);
 $("describe").addEventListener("click", describeMotion);

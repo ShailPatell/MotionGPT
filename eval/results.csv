@@ -1,0 +1,21 @@
+id,prompt,run,frames,matched(yes/partly/no),note,tokens,server_s,round_trip_s
+000665,a person walks forward.,1,100,yes,"walks 2.0 m straight in the facing direction, turns -1 deg",25,1.47,1.86
+000665,a person walks forward.,2,104,yes,"walks 2.3 m straight in the facing direction, turns 7 deg",26,1.54,2.04
+005425,a man walks forward and then turns around and walks in the opposite direction.,1,192,yes,turns -210 deg; walks 8.9 m in total but ends 2.2 m from start (went out and came back),48,2.52,3.23
+005425,a man walks forward and then turns around and walks in the opposite direction.,2,196,yes,turns -201 deg; walks 7.6 m in total but ends 1.7 m from start (went out and came back),49,2.55,3.32
+011055,a person jumps up and down once.,1,56,yes,"one jump, feet up to 35 cm off the ground, lands in place",14,1.07,1.33
+011055,a person jumps up and down once.,2,56,partly,two hops of about 20 cm instead of one jump,14,1.16,1.58
+014160,a person waves with his right hand.,1,40,yes,"right wrist rises to 11 cm below the head, left arm stays down; standing still",10,0.87,1.21
+014160,a person waves with his right hand.,2,40,yes,identical to run 1 (same 10 tokens): the model gave the same output twice,10,0.93,1.24
+013849,a person is doing jumping jacks.,1,84,partly,arms go above the head 3 times; legs open only a little (ankles up to 46 cm apart); checked on keyframes,21,1.6,1.89
+013849,a person is doing jumping jacks.,2,56,partly,"arms go above the head 2 times; legs barely open (ankles up to 32 cm apart), no jump; checked on keyframes",14,1.13,1.51
+005854,a man walks in a circle.,1,172,yes,turns 362 deg while walking 4.5 m and ends 0.06 m from start: a closed circle,43,2.5,2.95
+005854,a man walks in a circle.,2,132,yes,turns 346 deg while walking 5.4 m and ends 0.18 m from start: a closed circle,33,2.07,3.2
+012280,a person runs forward and then stops,1,76,partly,"moves forward then stops, but peak speed 1.4 m/s is walking pace, not running; checked on keyframes",19,1.4,1.8
+012280,a person runs forward and then stops,2,88,no,barely moves (0.43 m in total); no run,22,1.44,1.77
+001840,someone execures a roundhouse kick with their left foot.,1,88,yes,"left ankle rises to 1.00 m, right stays below 0.11 m: a left-leg kick (roundhouse shape not checked)",22,1.46,1.78
+001840,someone execures a roundhouse kick with their left foot.,2,76,yes,"left ankle rises to 1.55 m, right stays below 0.14 m: a left-leg kick (roundhouse shape not checked)",19,1.49,1.82
+008343,a man kneels down then stands back up.,1,132,yes,"knee reaches 0.12 m (near the floor), hips drop to 0.55 m, then stands back up; checked on keyframes",33,1.92,2.26
+008343,a man kneels down then stands back up.,2,156,no,no kneel (knees stay at or above 0.46 m); raises hands to the head instead; checked on keyframes,39,2.43,3.06
+004947,a person sits down on the ground in lotus position then gets back up.,1,116,partly,"goes down to a deep squat (hips 0.40 m) and back up, but does not sit on the ground; checked on keyframes",29,1.85,2.37
+004947,a person sits down on the ground in lotus position then gets back up.,2,148,yes,"sits on the ground (hips 0.20 m) with crossed legs, then stands up (hips 0.97 m); checked on keyframes",37,2.23,2.57
